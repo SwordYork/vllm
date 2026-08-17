@@ -549,7 +549,7 @@ class ResponsesRequest(OpenAIBaseModel):
                     )
                     processed_input.append(item)
 
-            elif item_type == "message" and item.get("role") == "assistant":
+            elif item.get("role") == "assistant":
                 content = item.get("content")
                 if not isinstance(content, list):
                     # String content is a valid EasyInputMessageParam,
@@ -559,6 +559,10 @@ class ResponsesRequest(OpenAIBaseModel):
 
                 original_item = item
                 item = dict(item)
+                # Shorthand input messages omit `type`; the OpenAI API accepts
+                # them, so normalize before coercing to ResponseOutputMessage.
+                if "type" not in item:
+                    item["type"] = "message"
                 if "id" not in item:
                     item["id"] = f"msg_{random_uuid()}"
                 if "status" not in item:

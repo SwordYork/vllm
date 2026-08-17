@@ -377,3 +377,87 @@ def test_assistant_output_style_content_coerced():
     assert item.content[0].annotations == []
     assert item.status == "completed"
     assert item.id.startswith("msg_")
+
+
+def test_assistant_shorthand_list_content_coerced():
+    """Assistant shorthand message (no `type` field, as sent by the OpenAI
+    AI SDK) with output-message-shaped content should be coerced to
+    ResponseOutputMessage the same way as the typed form."""
+    request_data = {
+        "model": "test-model",
+        "input": [
+            {
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "world"}],
+            },
+        ],
+    }
+
+    request = ResponsesRequest(**request_data)
+
+    item = request.input[0]
+    assert isinstance(item, ResponseOutputMessage), (
+        "Shorthand assistant message should be coerced to "
+        f"ResponseOutputMessage, got {type(item)}"
+    )
+    assert item.content[0].text == "world"
+    assert item.content[0].annotations == []
+    assert item.status == "completed"
+    assert item.id.startswith("msg_")
+
+
+def test_assistant_shorthand_string_content_stays_easyinput():
+    """Assistant shorthand message with plain string content is a valid
+    EasyInputMessageParam and must not be coerced into ResponseOutputMessage."""
+    request_data = {
+        "model": "test-model",
+        "input": [
+            {"role": "assistant", "content": "hello"},
+        ],
+    }
+
+    request = ResponsesRequest(**request_data)
+
+    item = request.input[0]
+    assert isinstance(item, dict), (
+        "Shorthand string-content assistant message should remain a dict "
+        f"(EasyInput), got {type(item)}"
+    )
+    assert item.get("content") == "hello"
+    assert "id" not in item
+    assert "status" not in item
+
+
+def test_shorthand_multi_turn_request_with_tool_call():
+    """Full multi-turn request in the shape produced by the OpenAI AI SDK
+    (shorthand message items, no `type` field on messages) must validate
+    end-to-end, including the replayed assistant message after a tool call."""
+    request_data = {
+        "model": "test-model",
+        "input": [
+            {"role": "system", "content": "You are a helpful assistant."},
+            {"role": "user", "content": [{"type": "input_text", "text": "list files"}]},
+            {
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Let me list the files."}],
+            },
+            {
+                "type": "function_call",
+                "call_id": "call_1",
+                "name": "bash",
+                "arguments": '{"command": "ls"}',
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call_1",
+                "output": "file.txt",
+            },
+            {"role": "user", "content": [{"type": "input_text", "text": "thanks"}]},
+        ],
+    }
+
+    request = ResponsesRequest(**request_data)
+
+    assert len(request.input) == 6
+    assert isinstance(request.input[2], ResponseOutputMessage)
+    assert isinstance(request.input[3], ResponseFunctionToolCall)
